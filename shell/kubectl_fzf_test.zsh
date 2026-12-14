@@ -1,11 +1,12 @@
 #!/usr/bin/env zsh
-# Drives the completion widget inside a real interactive zsh (through zpty) and
+# Drives native completion inside a real interactive zsh (through zpty) and
 # checks what it leaves on the command line. The completion binary is replaced by
 # a stub so the cases stay hermetic: no cluster, no cache, no fzf.
 #
 # Usage: zsh shell/kubectl_fzf_test.zsh
 
 set -u
+unset KUBECTL_FZF_COMPLETION_BIN
 zmodload zsh/zpty
 
 typeset -g pluginDir="${0:A:h}"
@@ -22,10 +23,16 @@ cat >"$workDir/stub" <<'STUB'
 # One argument per line, bracketed, so an argument holding a space is told apart
 # from two arguments and a trailing empty one is not lost.
 { for arg in "$@"; do print -r -- "[$arg]"; done } >"$STUB_ARGS_FILE"
-if [[ -s "$STUB_EXIT_FILE" ]]; then
-  exit "$(<"$STUB_EXIT_FILE")"
+local -i callNumber=1
+[[ -f "$STUB_CALLS_FILE" ]] && callNumber=$(( $(wc -l <"$STUB_CALLS_FILE") + 1 ))
+print -r -- called >>"$STUB_CALLS_FILE"
+local responseFile="$STUB_RESPONSE_FILE" exitFile="$STUB_EXIT_FILE"
+[[ -f "$responseFile.$callNumber" ]] && responseFile="$responseFile.$callNumber"
+[[ -f "$exitFile.$callNumber" ]] && exitFile="$exitFile.$callNumber"
+if [[ -s "$exitFile" ]]; then
+  exit "$(<"$exitFile")"
 fi
-cat "$STUB_RESPONSE_FILE"
+cat "$responseFile"
 STUB
 chmod +x "$workDir/stub"
 
@@ -39,28 +46,45 @@ PS1='KFZFREADY>' PS2='' RPS1=''
 export STUB_ARGS_FILE='$workDir/args'
 export STUB_RESPONSE_FILE='$workDir/response'
 export STUB_EXIT_FILE='$workDir/exit'
-KUBECTL_FZF_COMPLETION_BIN='$workDir/stub'
+export STUB_CALLS_FILE='$workDir/calls'
+KUBECTL_FZF_COMPLETION_BIN=\${KUBECTL_FZF_COMPLETION_BIN:-$workDir/stub}
 cd '$workDir/empty'
 autoload -Uz compinit && compinit -u -d '$workDir/zcompdump'
+if [[ -n "\${KFZF_MATCHER_TEST:-}" ]]; then
+  zstyle ':completion:*' matcher-list 'm:{[:lower:][:upper:]}={[:upper:][:lower:]}' 'r:|=*' 'l:|=* r:|=*'
+fi
 # zsh picks vi bindings when EDITOR names vi, and there ^B inserts itself rather
 # than moving the cursor. The keymap is pinned so the cases read the same on any
 # machine, and it is done before the bindings below, as -e resets them.
 bindkey -e
-# A case can ask for a fallback it can watch. This binding is what the plugin
-# picks up as the previous Tab widget, and it records the call while leaving the
-# line alone. Without it the fallback lands on whatever completion the host has
-# for kubectl, which is not the same on a laptop as it is on CI.
-if [[ -n "\${KFZF_MARKER_FALLBACK:-}" ]]; then
-  __kfzf_marker_fallback() { print -r -- called >'$workDir/fallback' }
-  zle -N __kfzf_marker_fallback
-  bindkey '^I' __kfzf_marker_fallback
-fi
+bindkey '^I' expand-or-complete
+alias k=kubectl
+alias kg='kubectl get'
 source '$pluginDir/kubectl_fzf.plugin.zsh'
+# Native completion delegates declined requests to _kubectl directly. Replace
+# it with a deterministic completer so fallback tests never depend on the host.
+_kubectl() {
+  compdef _kubectl kubectl
+  print -r -- called >>'$workDir/fallback-calls'
+  print -r -- "\$#" >'$workDir/fallback-args'
+  if [[ -n "\${KFZF_MARKER_FALLBACK:-}" ]]; then
+    print -r -- called >'$workDir/fallback'
+  fi
+  return \${KFZF_FALLBACK_STATUS:-0}
+}
+if [[ -n "\${KFZF_NO_KUBECTL:-}" ]]; then
+  unfunction _kubectl
+  _default() {
+    print -r -- "\$#" >'$workDir/default-args'
+    _files
+  }
+fi
 # Reports the line the widget produced, and where it left the cursor, so the
 # checks never have to parse what the terminal painted.
 __report_buffer() {
   print -r -- "<<<\$BUFFER>>>" >'$workDir/buffer'
   print -r -- "\$CURSOR" >'$workDir/cursor'
+  print -r -- "\$_comps[kubectl]" >'$workDir/comps-kubectl'
 }
 zle -N __report_buffer
 bindkey '^X^R' __report_buffer
@@ -95,10 +119,11 @@ wait_for()
 # reporting key.
 press_tab()
 {
-  local buffer="$1" out
-  local -i reportNeeded=${2:-1} leftMoves=${3:-0} waited=0
+  local buffer="$1" out key=${5:-$'\t'}
+  local -i reportNeeded=${2:-1} leftMoves=${3:-0} tabCount=${4:-1} waited=0
 
-  rm -f "$workDir/buffer" "$workDir/args" "$workDir/cursor"
+  rm -f "$workDir/buffer" "$workDir/args" "$workDir/cursor" "$workDir/calls" \
+    "$workDir/fallback-calls" "$workDir/fallback-args" "$workDir/default-args"
   zpty -d kfzf 2>/dev/null
   # -d skips the global rc files: only the harness zshrc should shape the shell.
   zpty kfzf zsh -d -i
@@ -114,8 +139,11 @@ press_tab()
     repeat leftMoves; do zpty -w -n kfzf $'\C-B'; done
     sleep 0.3
   fi
-  zpty -w -n kfzf $'\t'
-  sleep 1
+  repeat tabCount; do
+    zpty -w -n kfzf "$key"
+    sleep 0.4
+  done
+  sleep 0.6
   zpty -w -n kfzf $'\C-X\C-R'
   while (( waited < 60 )) && [[ ! -s "$workDir/buffer" ]]; do
     sleep 0.05
@@ -235,9 +263,8 @@ check_args()
   fi
 }
 
-# check_fallback <description> <buffer>: the binary declined the position, so the
-# widget has to hand the line to the completion that held Tab before it, and hand
-# it over exactly as typed.
+# check_fallback <description> <buffer>: the binary declined the position, so
+# native completion delegates to _kubectl with the line exactly as typed.
 check_fallback()
 {
   local description="$1" buffer="$2" got
@@ -254,12 +281,69 @@ check_fallback()
   fi
   if [[ ! -e "$workDir/fallback" ]]; then
     fail "$description" "buffer: '$buffer'" \
-      "the widget never reached the previous Tab completion"
+      "native completion never reached _kubectl"
     return
   fi
   if [[ "$got" != "$buffer" ]]; then
     fail "$description" "the line was altered on the way to the fallback" \
       "expected: '$buffer'" "got:      '$got'"
+    return
+  fi
+  print -r -- "ok   $description"
+}
+
+check_fallback_at()
+{
+  local description="$1" left="$2" right="$3" got
+  local -i harnessRc gotCursor
+  (( testCount++ ))
+  rm -f "$workDir/fallback"
+  export KFZF_MARKER_FALLBACK=1
+  got=$(press_tab "$left$right" 1 ${#right})
+  harnessRc=$?
+  unset KFZF_MARKER_FALLBACK
+  if (( harnessRc )); then
+    fail "$description" "$got"
+    return
+  fi
+  gotCursor=$(<"$workDir/cursor")
+  if [[ ! -e "$workDir/fallback" ]]; then
+    fail "$description" "native completion never reached _kubectl"
+  elif [[ "$got" != "$left$right" ]] || (( gotCursor != ${#left} )); then
+    fail "$description" "the line or cursor changed on fallback" \
+      "expected: '$left<cursor>$right'" \
+      "got:      '${got[1,gotCursor]}<cursor>${got[gotCursor+1,-1]}'"
+  else
+    print -r -- "ok   $description"
+  fi
+}
+
+check_invocations()
+{
+  local description="$1" buffer="$2" expectedBuffer="$3"
+  local -i expectedBinary=$4 expectedFallback=$5 binaryCalls=0 fallbackCalls=0
+  (( testCount++ ))
+  [[ -f "$workDir/calls" ]] && binaryCalls=$(wc -l <"$workDir/calls")
+  [[ -f "$workDir/fallback-calls" ]] && fallbackCalls=$(wc -l <"$workDir/fallback-calls")
+  if (( binaryCalls != expectedBinary || fallbackCalls != expectedFallback )); then
+    fail "$description" "expected binary/fallback calls $expectedBinary/$expectedFallback" \
+      "got $binaryCalls/$fallbackCalls"
+    return
+  fi
+  if [[ "$buffer" != "$expectedBuffer" ]]; then
+    fail "$description" "expected buffer '$expectedBuffer'" "got '$buffer'"
+    return
+  fi
+  if [[ -f "$workDir/fallback-args" && "$(<"$workDir/fallback-args")" != 0 ]]; then
+    fail "$description" "fallback received $(<"$workDir/fallback-args") arguments"
+    return
+  fi
+  if [[ -f "$workDir/default-args" && "$(<"$workDir/default-args")" != 0 ]]; then
+    fail "$description" "_default received $(<"$workDir/default-args") arguments"
+    return
+  fi
+  if [[ "$(<"$workDir/comps-kubectl")" != kubectl_fzf_completion ]]; then
+    fail "$description" "native registration was not restored: $(<"$workDir/comps-kubectl")"
     return
   fi
   print -r -- "ok   $description"
@@ -277,17 +361,15 @@ respond_exit()
   print -r -- "$1" >"$workDir/exit"
 }
 
-# -A is consumed once the selection pins a namespace: kubectl refuses to retrieve
-# a resource by name across all namespaces.
+# Native completion cannot remove -A elsewhere on the line, so a removal
+# response delegates to kubectl instead of applying an invalid selection.
 respond "completion=web-server-1 -n web" "remove-word=-A"
-check_line "-A is dropped when the completion pins a namespace" \
-  "kubectl get pods -A " \
-  "kubectl get pods web-server-1 -n web "
+check_fallback "-A removal delegates to kubectl" \
+  "kubectl get pods -A "
 
 respond "completion=web-server-1" "remove-word=--all-namespaces"
-check_line "the long form is dropped too, with no namespace suffix" \
-  "kubectl get pods --all-namespaces " \
-  "kubectl get pods web-server-1 "
+check_fallback "the long all-namespaces form delegates too" \
+  "kubectl get pods --all-namespaces "
 
 respond "completion=web-server-1 -n web"
 check_line "without a removal the rest of the line is untouched" \
@@ -299,23 +381,21 @@ check_line "a selector value keeps -A" \
   "kubectl get pods -A -l " \
   "kubectl get pods -A -l tier=control-plane "
 
-# The word to drop is named by the binary, so unrelated flags survive.
 respond "completion=mypod -n web" "remove-word=-A"
-check_line "only the reported word is dropped" \
-  "kubectl get pods -A --context minikube " \
-  "kubectl get pods --context minikube mypod -n web "
+check_fallback "a removal response leaves unrelated flags untouched" \
+  "kubectl get pods -A --context minikube "
 
 respond "completion=mypod -n web"
 check_args "the words are handed over one argv entry each" \
   "kubectl get pods -A " \
-  "[k8s_completion] [--protocol=2] [--cursor=3] [--] [get] [pods] [-A] []"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=3] [--] [get] [pods] [-A] []"
 
 # The point of the words protocol: a quoted value keeps its space and arrives as
 # one argument, with the quoting stripped the way kubectl would see it.
 respond "completion=mypod -n web"
 check_args "a quoted value holding a space stays one argument" \
   "kubectl get pods -l \"app=my app\" " \
-  "[k8s_completion] [--protocol=2] [--cursor=4] [--] [get] [pods] [-l] [app=my app] []"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=4] [--] [get] [pods] [-l] [app=my app] []"
 
 # ... and the line keeps the quotes the user typed.
 respond "completion=mypod -n web"
@@ -323,11 +403,18 @@ check_line "a quoted value is written back as typed" \
   "kubectl get pods -l \"app=my app\" " \
   "kubectl get pods -l \"app=my app\" mypod -n web "
 
-# Only the last command on the line is completed, the rest is left alone.
+respond "completion=mypod -n web"
+check_line "a kubectl alias uses native completion without being rewritten" \
+  "k get pods " "k get pods mypod -n web "
+check_line "a multiword kubectl alias uses native completion" \
+  "kg pods " "kg pods mypod -n web "
+check_args "a multiword alias sends only its expanded kubectl arguments" \
+  "kg pods " \
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=2] [--] [get] [pods] []"
+
 respond "completion=mypod -n web" "remove-word=-A"
-check_line "the command after a pipe is completed, prefix untouched" \
-  "cat f.yaml | kubectl get pods -A " \
-  "cat f.yaml | kubectl get pods mypod -n web "
+check_fallback "a removal after a pipe keeps the whole line untouched" \
+  "cat f.yaml | kubectl get pods -A "
 
 respond "completion=mypod -n web"
 check_line "spacing before the pipe is not reflowed" \
@@ -337,7 +424,7 @@ check_line "spacing before the pipe is not reflowed" \
 respond "completion=mypod -n web"
 check_args "only the last command is sent to the binary" \
   "cat f.yaml | kubectl get pods " \
-  "[k8s_completion] [--protocol=2] [--cursor=2] [--] [get] [pods] []"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=2] [--] [get] [pods] []"
 
 # A command that is not kubectl is none of our business, whatever precedes it.
 respond "completion=should-not-be-used"
@@ -389,14 +476,14 @@ check_fallback "a declined value after a pipe keeps the prefix" \
 respond "completion=prod"
 check_args "the flag governing the position is reported with it" \
   "kubectl get pods -n kube-system --context " \
-  "[k8s_completion] [--protocol=2] [--cursor=5] [--] [get] [pods] [-n] [kube-system] [--context] []"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=5] [--] [get] [pods] [-n] [kube-system] [--context] []"
 
 # Completing the flag itself is not completing its value, and kubectl knows the
 # flag names.
 respond_exit 6
 check_args "the attached form arrives whole" \
   "kubectl get pods --context=" \
-  "[k8s_completion] [--protocol=2] [--cursor=2] [--] [get] [pods] [--context=]"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=2] [--] [get] [pods] [--context=]"
 
 # A context is named by the kubeconfig, so it comes back as a bare name: no
 # namespace is pinned by picking one, and nothing on the line contradicts it.
@@ -410,12 +497,9 @@ check_line "the namespace the user typed survives the context they pick" \
   "kubectl get pods -n kube-system --context " \
   "kubectl get pods -n kube-system --context prod "
 
-# A flag that stands alone leaves a resource position behind it, so that one is
-# still ours: the two cases part company on the flag name alone.
 respond "completion=mypod -n web" "remove-word=-A"
-check_line "a boolean flag still completes a resource" \
-  "kubectl get pods -A " \
-  "kubectl get pods mypod -n web "
+check_fallback "a boolean flag still delegates when removal is required" \
+  "kubectl get pods -A "
 
 respond "completion=mypod"
 check_line "a value already given leaves the next word to us" \
@@ -433,7 +517,7 @@ check_line_at "a resource type is completed in front of a namespace flag" \
 respond "completion=scaledobjects.keda.sh"
 check_args_at "the words behind the cursor are sent, and the cursor with them" \
   "kubectl get sca" " -n kube-system" \
-  "[k8s_completion] [--protocol=2] [--cursor=1] [--] [get] [sca] [-n] [kube-system]"
+  "[k8s_completion] [--protocol=2] [--no-line-edits] [--cursor=1] [--] [get] [sca] [-n] [kube-system]"
 
 respond "completion=coredns-64897985d-nrblm"
 check_line_at "the whole word under the cursor is replaced, not just its start" \
@@ -445,17 +529,13 @@ check_line_at "a command after a pipe is completed in the middle of the line" \
   "cat f.yaml |kubectl get pods cor" " -n kube-system" \
   "cat f.yaml |kubectl get pods coredns-1" " -n kube-system"
 
-# Removing a word means writing the command out again, so the words behind the
-# cursor have to come through that intact.
 respond "completion=mypod -n web" "remove-word=-A"
-check_line_at "-A is dropped with the line continuing behind the cursor" \
-  "kubectl get pods -A " " -o yaml" \
-  "kubectl get pods mypod -n web" " -o yaml"
+check_fallback_at "a mid-line removal leaves the line and cursor untouched" \
+  "kubectl get pods -A " " -o yaml"
 
 respond "completion=mypod -n web" "remove-word=-A"
-check_line_at "a removal after a pipe keeps what came before it" \
-  "cat f.yaml | kubectl get pods -A " " -o yaml" \
-  "cat f.yaml | kubectl get pods mypod -n web" " -o yaml"
+check_fallback_at "a mid-line removal after a pipe is untouched" \
+  "cat f.yaml | kubectl get pods -A " " -o yaml"
 
 # A cursor sitting against the next word is on that word, which is zsh's own
 # reading of the line and the one the user's other completions follow.
@@ -469,40 +549,95 @@ respond "completion=should-not-be-used"
 check_not_called "a verb being typed is left to the shell" \
   "kubectl ge"
 
-# The Tab binding that was in place has to be remembered, otherwise sourcing the
-# plugin silently throws away a widget the user had set up. Also a load time
-# property, so no terminal needed either.
-# check_previous_binding <description> <setup> <expected captured widget>
-check_previous_binding()
+# Cobra's generated completion registers itself when its body first runs. Two
+# completions in one shell prove that a fallback cannot displace native dispatch.
+: >"$workDir/response"
+print -r -- 6 >"$workDir/exit"
+: >"$workDir/response.1"
+print -r -- 6 >"$workDir/exit.1"
+print -r -- 'completion=mypod' >"$workDir/response.2"
+: >"$workDir/exit.2"
+got=$(press_tab "kubectl get pods " 1 0 2)
+check_invocations "Cobra fallback preserves native registration across two Tabs" \
+  "$got" "kubectl get pods mypod " 2 1
+rm -f "$workDir/response.1" "$workDir/response.2" "$workDir/exit.1" "$workDir/exit.2"
+
+respond_exit 6
+touch "$workDir/empty/fallback-file"
+export KFZF_NO_KUBECTL=1
+got=$(press_tab "kubectl get pods --sort-by fall")
+unset KFZF_NO_KUBECTL
+check_invocations "missing _kubectl reaches _default with no arguments" \
+  "$got" "kubectl get pods --sort-by fallback-file " 1 0
+rm -f "$workDir/empty/fallback-file"
+
+export KFZF_MATCHER_TEST=1
+respond_exit 1
+got=$(press_tab "kubectl get pods ")
+unset KFZF_MATCHER_TEST
+check_invocations "an unexpected binary error runs only once under matcher retries" \
+  "$got" "kubectl get pods " 1 0
+
+export KFZF_MATCHER_TEST=1 KFZF_FALLBACK_STATUS=1
+respond_exit 5
+got=$(press_tab "kubectl get pods ")
+unset KFZF_MATCHER_TEST KFZF_FALLBACK_STATUS
+check_invocations "matcher retries invoke only the fallback after one decline" \
+  "$got" "kubectl get pods " 1 3
+
+export KFZF_MATCHER_TEST=1 KFZF_FALLBACK_STATUS=1
+respond "completion=mypod -n web" "remove-word=-A"
+got=$(press_tab "kubectl get pods -A ")
+unset KFZF_MATCHER_TEST KFZF_FALLBACK_STATUS
+check_invocations "a removal response cannot reopen the binary under matcher retries" \
+  "$got" "kubectl get pods -A " 1 1
+
+export KFZF_MATCHER_TEST=1 KUBECTL_FZF_COMPLETION_BIN="$workDir/missing"
+respond "completion=mypod"
+got=$(press_tab "kubectl get pods ")
+unset KFZF_MATCHER_TEST KUBECTL_FZF_COMPLETION_BIN
+check_invocations "a missing completion binary falls back without retries" \
+  "$got" "kubectl get pods " 0 1
+
+respond "completion=mypod"
+got=$(press_tab "kubectl get pods " 1 0 1 $'\C-D')
+check_invocations "list-only completion never invokes the binary" \
+  "$got" "kubectl get pods " 0 1
+
+respond "completion=app=web-server-1"
+check_line_at "a quoted completion does not add a space inside the quotes" \
+  "kubectl get pods -l \"app=web" "\"" \
+  "kubectl get pods -l \"app=web-server-1\"" ""
+
+# Native registration is command-scoped, so sourcing must never change Tab.
+check_tab_binding()
 {
   local description="$1" setup="$2" expected="$3" got
   (( testCount++ ))
   got=$(zsh -f -c "
-    zmodload zsh/zle 2>/dev/null
+    autoload -Uz compinit && compinit -u -d '$workDir/binding-zcompdump'
     $setup
     source '$pluginDir/kubectl_fzf.plugin.zsh'
-    print -r -- \"\$kubectl_fzf_default_completion\"")
+    bindkey '^I'")
   if [[ "$got" == "$expected" ]]; then
     print -r -- "ok   $description"
   else
-    fail "$description" "expected captured widget '$expected'" "got '$got'"
+    fail "$description" "expected binding '$expected'" "got '$got'"
   fi
 }
 
-check_previous_binding "a custom Tab widget is kept as the fallback" \
+check_tab_binding "a custom Tab widget is left untouched" \
   'my_tab_widget() { : }; zle -N my_tab_widget 2>/dev/null; bindkey "^I" my_tab_widget' \
-  'my_tab_widget'
-check_previous_binding "the stock Tab widget is kept as the fallback" \
+  '"^I" my_tab_widget'
+check_tab_binding "the stock Tab widget is left untouched" \
   'bindkey "^I" expand-or-complete' \
-  'expand-or-complete'
-# Nothing to remember, the widget then falls back to expand-or-complete itself.
-check_previous_binding "an unbound Tab captures nothing" \
+  '"^I" expand-or-complete'
+check_tab_binding "an unbound Tab stays unbound" \
   'bindkey -r "^I" 2>/dev/null' \
-  ''
-# Sourcing twice must not make the fallback call this very widget.
-check_previous_binding "sourcing twice does not capture this widget" \
+  '"^I" undefined-key'
+check_tab_binding "sourcing twice still does not claim Tab" \
   "bindkey '^I' expand-or-complete; source '$pluginDir/kubectl_fzf.plugin.zsh'" \
-  'expand-or-complete'
+  '"^I" expand-or-complete'
 
 print -r -- ""
 print -r -- "$((testCount - failures))/$testCount passed"

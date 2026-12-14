@@ -79,6 +79,7 @@ endef
 # Kept out of `test` so a machine without zsh can still run the Go suite.
 test-shell:
 	zsh shell/kubectl_fzf_test.zsh
+	bash shell/tests/kubectl_fzf_test_foreign_zsh.sh
 
 # All shell suites (zsh, fish, bash, and the fzf end-to-end) in a pristine
 # container: nothing but docker and go needed locally.

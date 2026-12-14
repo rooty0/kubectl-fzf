@@ -47,13 +47,13 @@ jobs:
           version: v2.12.2
 
   shell:
-    name: Zsh completion widget
+    name: Zsh native completion
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install zsh
-        run: sudo apt-get update && sudo apt-get install -y zsh
+      - name: Install shell test dependencies
+        run: sudo apt-get update && sudo apt-get install -y zsh tmux fzf
 
-      - name: Test the completion widget
-        run: zsh shell/kubectl_fzf_test.zsh
+      - name: Test native and foreign-command completion
+        run: make test-shell

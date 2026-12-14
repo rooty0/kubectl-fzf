@@ -92,7 +92,7 @@ wget https://raw.githubusercontent.com/rooty0/kubectl-fzf/main/shell/kubectl_fzf
 echo "source <(kubectl completion bash)" >> ~/.bashrc
 echo "source ~/.kubectl_fzf.bash" >> ~/.bashrc
 
-# zsh version
+# zsh version (initialize compinit before these lines)
 wget https://raw.githubusercontent.com/rooty0/kubectl-fzf/main/shell/kubectl_fzf.plugin.zsh -O ~/.kubectl_fzf.plugin.zsh
 echo "source <(kubectl completion zsh)" >> ~/.zshrc
 echo "source ~/.kubectl_fzf.plugin.zsh" >> ~/.zshrc
@@ -103,9 +103,16 @@ wget https://raw.githubusercontent.com/rooty0/kubectl-fzf/main/shell/kubectl_fzf
 
 Feature notes per shell:
 
-- zsh and fish support the full feature set: mid-line completion, completion after a
-  pipe, kubectl aliases, and dropping `-A` once the picked result pins a namespace.
-  They bind Tab and remember your previous Tab binding as the fallback.
+- zsh uses native `compsys` completion registered for `kubectl`. It supports
+  mid-line completion, completion after a pipe, and kubectl aliases without
+  changing the Tab binding or affecting completion for other commands. If an
+  answer would require removing another word, such as `-A`, the request falls
+  back to kubectl's own completion before fzf opens. An older completion binary
+  does not support the pre-fzf check and may show the picker before its removal
+  response is discarded; rebuild it to get the native behavior.
+- fish supports mid-line completion, completion after a pipe, kubectl aliases,
+  and dropping `-A` once the picked result pins a namespace. It binds Tab and
+  remembers the previous Tab binding as the fallback.
 - bash registers a completion for `kubectl` (and for existing kubectl aliases at
   source time). Two things bash's programmable completion cannot express are
   delegated to kubectl's own completion instead: mid-word replacement with text
@@ -245,7 +252,8 @@ Once `kubectl-fzf-server` is running, you will be able to use `kubectl_fzf` by c
 # Get fzf completion on pods in the current namespace
 kubectl get pod <TAB>
 
-# Across all namespaces. Picking a pod puts back its name and namespace, and drops -A
+# Across all namespaces. Fish drops -A after a pod is picked. Native zsh
+# completion falls back to kubectl because it cannot remove -A from the line.
 kubectl get pod -A <TAB>
 
 # Open fzf autocompletion on all available label

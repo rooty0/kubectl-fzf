@@ -25,6 +25,33 @@ type Result struct {
 	RemoveWords []string
 }
 
+// RequiresLineEdits reports whether every possible answer would need the shell
+// to remove conflicting arguments outside the completion position. Native
+// completion must decline those requests before the user makes a selection.
+func RequiresLineEdits(cmdUse string, cmdArgs []string, cursor int) (bool, error) {
+	resourceType, flagCompletion, err := parse.ParseFlagAndResources(
+		cmdUse, parse.WordsUpToCursor(cmdArgs, cursor))
+	if err != nil {
+		return false, err
+	}
+	removeWords, _ := allNamespacesEdits(resourceType, flagCompletion, cmdArgs)
+	return len(removeWords) > 0, nil
+}
+
+func allNamespacesEdits(resourceType resources.ResourceType, flagCompletion parse.FlagCompletion,
+	cmdArgs []string) (removeWords []string, keepAllNamespaces bool) {
+	if resourceType == resources.ResourceTypeApiResource || flagCompletion.IsKubeconfig() {
+		return nil, false
+	}
+	allNamespacesFlags := parse.AllNamespacesFlags(cmdArgs)
+	selectorCompletion := flagCompletion == parse.FlagLabel || flagCompletion == parse.FlagFieldSelector
+	keepAllNamespaces = len(allNamespacesFlags) > 0 && selectorCompletion
+	if !keepAllNamespaces {
+		removeWords = allNamespacesFlags
+	}
+	return removeWords, keepAllNamespaces
+}
+
 // ProcessResult handles fzf output and provides completion to use
 // The fzfResult should have the first 3 columns of the fzf preview
 func ProcessResult(cmdUse string, cmdArgs []string, cursor int,
@@ -82,13 +109,7 @@ func processResultWithNamespace(cmdUse string, cmdArgs []string, cursor int, fzf
 	// -A only ever selects what fzf lists. A selector value stays valid cluster
 	// wide, so -A is kept and the namespace suffix dropped, since -A silently
 	// overrides -n. Anything naming a single object pins a namespace, so -A goes.
-	allNamespacesFlags := parse.AllNamespacesFlags(cmdArgs)
-	selectorCompletion := flagCompletion == parse.FlagLabel || flagCompletion == parse.FlagFieldSelector
-	keepAllNamespaces := len(allNamespacesFlags) > 0 && selectorCompletion
-	var removeWords []string
-	if len(allNamespacesFlags) > 0 && !keepAllNamespaces {
-		removeWords = allNamespacesFlags
-	}
+	removeWords, keepAllNamespaces := allNamespacesEdits(resourceType, flagCompletion, cmdArgs)
 
 	// Generic resource
 	resultNamespace := resultFields[0]

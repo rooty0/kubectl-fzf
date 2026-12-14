@@ -21,6 +21,10 @@ const (
 	// from the command line, which a single completion string cannot express.
 	StructuredProtocolFlag = "--protocol=2"
 
+	// NoLineEditsFlag declines completions whose answer would require editing
+	// words outside the completion position.
+	NoLineEditsFlag = "--no-line-edits"
+
 	// WordsSeparator introduces the command line to complete, one word per argv
 	// entry. Handing the words over individually is what keeps a value holding a
 	// space, such as -l 'app=my app', in one piece.
@@ -43,6 +47,9 @@ type Request struct {
 	Cursor int
 	// Structured asks for the key=value response.
 	Structured bool
+	// NoLineEdits restricts answers to those the completion system can insert
+	// without changing another word on the command line.
+	NoLineEdits bool
 }
 
 // ParseRequest reads the arguments of the k8s_completion subcommand, and returns
@@ -57,6 +64,10 @@ func ParseRequest(cmdArgs []string) *Request {
 		cmdArgs = cmdArgs[1:]
 		if option == StructuredProtocolFlag {
 			request.Structured = true
+			continue
+		}
+		if option == NoLineEditsFlag {
+			request.NoLineEdits = true
 			continue
 		}
 		value, isCursor := strings.CutPrefix(option, CursorFlagPrefix)

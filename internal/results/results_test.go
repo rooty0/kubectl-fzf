@@ -110,7 +110,46 @@ func TestResult(t *testing.T) {
 		require.Equal(t, testData.expectedRemovals, res.RemoveWords,
 			"Fzf result %s, cmdUse %s, cmdArgs %s, current namespace %s", testData.fzfResult, testData.cmdUse,
 			testData.cmdArgs, testData.currentNamespace)
+		requiresLineEdits, err := RequiresLineEdits(testData.cmdUse, testData.cmdArgs, -1)
+		require.NoError(t, err)
+		assert.Equal(t, len(testData.expectedRemovals) > 0, requiresLineEdits,
+			"Pre-fzf removal decision for cmdArgs %s", testData.cmdArgs)
 	}
+}
+
+func TestRequiresLineEdits(t *testing.T) {
+	testDatas := []struct {
+		name     string
+		cmdArgs  []string
+		cursor   int
+		expected bool
+	}{
+		{name: "no all-namespaces flag", cmdArgs: []string{"pods", " "}, cursor: -1},
+		{name: "object name across all namespaces", cmdArgs: []string{"pods", "-A", " "}, cursor: -1, expected: true},
+		{name: "long all-namespaces flag", cmdArgs: []string{"pods", "--all-namespaces", " "}, cursor: -1, expected: true},
+		{name: "explicitly scoped", cmdArgs: []string{"pods", "--all-namespaces=false", " "}, cursor: -1},
+		{name: "label selector remains cluster wide", cmdArgs: []string{"pods", "-A", "-l", " "}, cursor: -1},
+		{name: "field selector remains cluster wide", cmdArgs: []string{"pods", "-A", "--field-selector", " "}, cursor: -1},
+		{name: "resource type", cmdArgs: []string{"sca", "-A", " "}, cursor: 0},
+		{name: "kubeconfig value", cmdArgs: []string{"pods", "-A", "--context", " "}, cursor: -1},
+		{name: "flag before the cursor", cmdArgs: []string{"pods", "-A", " ", "-o", "yaml"}, cursor: 2, expected: true},
+	}
+	for _, testData := range testDatas {
+		t.Run(testData.name, func(t *testing.T) {
+			actual, err := RequiresLineEdits("get", testData.cmdArgs, testData.cursor)
+			require.NoError(t, err)
+			assert.Equal(t, testData.expected, actual)
+		})
+	}
+}
+
+func TestRequiresLineEditsEdges(t *testing.T) {
+	_, err := RequiresLineEdits("get", []string{"frobnicate", " "}, -1)
+	require.Error(t, err)
+
+	actual, err := RequiresLineEdits("exec", []string{"mypod", "--", "sh", "-A", " "}, -1)
+	require.NoError(t, err)
+	assert.False(t, actual, "arguments after -- belong to the executed command")
 }
 
 // Words to the right of the cursor say what the line is about without being what
@@ -160,6 +199,9 @@ func TestResultWithCursorLeftOfTheLastWord(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, testData.expectedResult, res.Completion)
 			assert.Equal(t, testData.expectedRemovals, res.RemoveWords)
+			requiresLineEdits, err := RequiresLineEdits("get", testData.cmdArgs, testData.cursor)
+			require.NoError(t, err)
+			assert.Equal(t, len(testData.expectedRemovals) > 0, requiresLineEdits)
 		})
 	}
 }

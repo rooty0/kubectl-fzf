@@ -48,6 +48,7 @@ write_zsh_rc() {
     local rc="$1"
     cat >"$rc" <<RC
 PS1='KFZFREADY> ' PS2='' RPS1=''
+autoload -Uz compinit && compinit -u
 source '$scriptDir/../kubectl_fzf.plugin.zsh'
 __kfzf_report() { print -r -- "\$BUFFER" >'$workDir/buffer' }
 zle -N __kfzf_report
@@ -68,7 +69,7 @@ RC
 
 # e2e_case <shell> <shell-specific session command> <typed query for fzf>
 e2e_case() {
-    local shellName="$1" sessionCmd="$2" filter="$3" expected="$4" got waited
+    local shellName="$1" sessionCmd="$2" filter="$3" expected="$4" typedLine="${5:-kubectl get pods }" got waited
     (( testCount++ ))
     rm -f "$workDir/buffer"
 
@@ -86,7 +87,7 @@ e2e_case() {
         return
     fi
 
-    tmux send-keys -t "$SES" -l -- "kubectl get pods "
+    tmux send-keys -t "$SES" -l -- "$typedLine"
     sleep 0.4
     tmux send-keys -t "$SES" Tab
     sleep 1.2
@@ -121,6 +122,38 @@ e2e_case() {
     fi
 }
 
+e2e_native_decline()
+{
+    (( testCount++ ))
+    local sessionCmd=$1 got waited
+    rm -f "$workDir/buffer"
+    tmux kill-session -t "$SES" 2>/dev/null
+    tmux new-session -d -s "$SES" -x 200 -y 50 "$sessionCmd"
+    waited=0
+    while (( waited < 100 )); do
+        tmux capture-pane -t "$SES" -p 2>/dev/null | grep -q 'KFZFREADY>' && break
+        sleep 0.05; (( waited++ ))
+    done
+    tmux send-keys -t "$SES" -l -- 'kubectl get pods -A '
+    tmux send-keys -t "$SES" Tab
+    sleep 1.2
+    if tmux capture-pane -t "$SES" -p | grep -q 'web-server-1'; then
+        fail "a removal request declines before fzf" "the picker opened"
+        return
+    fi
+    tmux send-keys -t "$SES" C-x C-r
+    waited=0
+    while (( waited < 60 )) && [[ ! -s "$workDir/buffer" ]]; do
+        sleep 0.05; (( waited++ ))
+    done
+    got=$(cat "$workDir/buffer" 2>/dev/null)
+    if [[ "$got" == 'kubectl get pods -A ' ]]; then
+        echo "ok   a removal request declines before fzf"
+    else
+        fail "a removal request declines before fzf" "got '$got'"
+    fi
+}
+
 fish_cfg="$workDir/fishcfg"
 write_fish_cfg "$fish_cfg"
 # zsh reads $ZDOTDIR/.zshrc
@@ -130,6 +163,9 @@ bash_rc="$workDir/bashrc"; write_bash_rc "$bash_rc"
 ENV="env KUBECONFIG='$kubeconfig' KUBECTL_FZF_CACHE_DIR='$cache' KUBECTL_FZF_COMPLETION_BIN='$bin'"
 e2e_case fish "$ENV XDG_CONFIG_HOME='$fish_cfg' fish" "web-server-1" "kubectl get pods web-server-1 "
 e2e_case zsh "$ENV ZDOTDIR='$workDir' zsh" "web-server-1" "kubectl get pods web-server-1 "
+e2e_case zsh "$ENV ZDOTDIR='$workDir' zsh" "app=web-server-1" \
+    "kubectl get pods -A -l app=web-server-1 " 'kubectl get pods -A -l '
+e2e_native_decline "$ENV ZDOTDIR='$workDir' zsh"
 e2e_case bash "$ENV bash --rcfile '$bash_rc' -i" "web-server-1" "kubectl get pods web-server-1 "
 
 printf '\n%d/%d passed\n' $((testCount - failures)) "$testCount"

@@ -86,6 +86,17 @@ func TestParseRequest(t *testing.T) {
 	}
 }
 
+func TestParseRequestNoLineEdits(t *testing.T) {
+	request := ParseRequest([]string{
+		"--protocol=2", "--no-line-edits", "--cursor=3", "--", "get", "pods", "-A", "",
+	})
+	require.NotNil(t, request)
+	assert.True(t, request.Structured)
+	assert.True(t, request.NoLineEdits)
+	assert.Equal(t, 3, request.Cursor)
+	assert.Equal(t, []string{"get", "pods", "-A", " "}, request.Words)
+}
+
 func TestParseRequestCursor(t *testing.T) {
 	testDatas := []struct {
 		name           string

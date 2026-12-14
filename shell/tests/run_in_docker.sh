@@ -14,6 +14,8 @@ image="kubectl-fzf-shell-tests:local"
 docker build -q -t "$image" - >/dev/null <<'DOCKERFILE'
 FROM ubuntu:24.04
 ENV DEBIAN_FRONTEND=noninteractive
+# Ubuntu containers exclude /usr/share/doc, where fzf keeps its zsh integration.
+RUN rm -f /etc/dpkg/dpkg.cfg.d/excludes
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends fish zsh tmux fzf ca-certificates \
  && rm -rf /var/lib/apt/lists/*
@@ -40,6 +42,8 @@ docker run --rm \
         cd /work
         echo "== zsh behavior suite"
         zsh shell/kubectl_fzf_test.zsh
+        echo "== zsh foreign-command differential suite"
+        bash shell/tests/kubectl_fzf_test_foreign_zsh.sh
         echo "== fish behavior suite"
         bash shell/tests/kubectl_fzf_test_fish.sh
         echo "== bash behavior suite"

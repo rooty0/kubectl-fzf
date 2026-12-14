@@ -109,6 +109,16 @@ func completeFun(cmd *cobra.Command, cmdArgs []string) {
 		logrus.Warn("No completion found")
 		os.Exit(5)
 	}
+	if request.NoLineEdits {
+		requiresLineEdits, err := results.RequiresLineEdits(firstWord, args, cursor)
+		if err != nil {
+			logrus.Warnf("Cannot determine whether completion requires line edits: %s", err)
+			os.Exit(FallbackExitCode)
+		}
+		if requiresLineEdits {
+			os.Exit(FallbackExitCode)
+		}
+	}
 	formattedComps := completionResults.GetFormattedOutput()
 
 	if args, exist := os.LookupEnv("KUBECTL_FZF_ARGS"); exist {
