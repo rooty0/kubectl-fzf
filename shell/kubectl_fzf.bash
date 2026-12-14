@@ -86,7 +86,8 @@ __kubectl_fzf_get_completions()
     # The command line must never be eval'ed: a "$(...)" or a backtick the user
     # has merely typed would run on a Tab press. One word per argv entry after
     # --, so a value holding a space arrives in one piece.
-    requestComp=($KUBECTL_FZF_COMPLETION_BIN k8s_completion --protocol=2 "--cursor=$relCursor" -- "${quotedChecked[@]}")
+    read -r -a requestComp <<< "$KUBECTL_FZF_COMPLETION_BIN"
+    requestComp+=(k8s_completion --protocol=2 "--cursor=$relCursor" -- "${quotedChecked[@]}")
     __kubectl_fzf_debug "About to call: ${requestComp[*]}"
     rawOutput=$("${requestComp[@]}")
     exitCode=$?

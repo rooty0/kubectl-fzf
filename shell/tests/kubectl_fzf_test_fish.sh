@@ -15,11 +15,7 @@ failures=0
 testCount=0
 SES="kfzffish$$"
 
-cleanup() {
-    tmux kill-session -t "$SES" 2>/dev/null
-    rm -rf "$workDir"
-}
-trap cleanup EXIT
+trap 'tmux kill-session -t "$SES" 2>/dev/null; rm -rf "$workDir"' EXIT
 
 # The stub records how it was called and answers with a canned response, so
 # each case can drive the plugin down a chosen path.
@@ -64,7 +60,7 @@ RC
             echo "source '$pluginFile'" >>"$cfg/fish/conf.d/zzy_plug2.fish"
             ;;
         custom-tab)
-            echo "bind \t 'echo custom'" >>"$cfg/fish/conf.d/customtab.fish"
+            printf '%s\n' "bind \t 'echo custom'" >>"$cfg/fish/conf.d/customtab.fish"
             echo "source '$pluginFile'" >>"$cfg/fish/conf.d/zzy_plug.fish"
             ;;
         stole-tab)
@@ -341,7 +337,7 @@ check_not_called "an operator inside quotes does not split the command" \
 
 # A command substitution the user merely typed must not run on a Tab press.
 respond "completion=web-server-1 -n web"
-check_line 'a typed $(...) is passed through inertly' \
+check_line 'a typed command substitution is passed through inertly' \
     "kubectl get pods -l \"\$(touch $workDir/pwned)\" " \
     "kubectl get pods -l \"\$(touch $workDir/pwned)\" web-server-1 -n web "
 (( testCount++ ))

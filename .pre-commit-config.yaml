@@ -22,3 +22,8 @@ repos:
     rev: v2.16.0
     hooks:
       - id: golangci-lint
+  - repo: https://github.com/koalaman/shellcheck-precommit
+    rev: fa7775332effdcc0cc63c567b64307237ac8f875
+    hooks:
+      - id: shellcheck
+        files: \.(sh|bash)$

@@ -22,11 +22,7 @@ failures=0
 testCount=0
 SES="kfzfbash$$"
 
-cleanup() {
-    tmux kill-session -t "$SES" 2>/dev/null
-    rm -rf "$workDir"
-}
-trap cleanup EXIT
+trap 'tmux kill-session -t "$SES" 2>/dev/null; rm -rf "$workDir"' EXIT
 
 cat >"$workDir/stub" <<'STUB'
 #!/bin/sh
@@ -289,7 +285,7 @@ check_not_called "an operator inside quotes does not split the command" \
 
 # A command substitution the user merely typed must not run on a Tab press.
 respond "completion=web-server-1 -n web"
-check_line 'a typed $(...) is passed through inertly' \
+check_line 'a typed command substitution is passed through inertly' \
     "kubectl get pods -l \"\$(touch $workDir/pwned)\" " \
     "kubectl get pods -l \"\$(touch $workDir/pwned)\" web-server-1 -n web "
 (( testCount++ ))
@@ -391,7 +387,7 @@ check_line "an empty answer leaves the line alone" \
 # The fallback function is configurable from outside.
 respond_exit 6
 (( testCount++ ))
-if KFZF_MARKER_FALLBACK= KFZF_DEFAULT_COMPLETION_FN=my_kubectl press_tab "kubectl get pods --sort-by " >/dev/null \
+if KFZF_MARKER_FALLBACK='' KFZF_DEFAULT_COMPLETION_FN=my_kubectl press_tab "kubectl get pods --sort-by " >/dev/null \
     && [[ -e "$workDir/fallback" ]]; then
     echo "ok   the fallback function comes from KUBECTL_FZF_DEFAULT_COMPLETION"
 else
