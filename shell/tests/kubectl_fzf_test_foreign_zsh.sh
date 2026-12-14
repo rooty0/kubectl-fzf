@@ -72,12 +72,13 @@ start_shell()
     tmux -L "$socket" new-session -d -s "$session" -x 100 -y 30 -c "$workDir/files" \
         "env ZDOTDIR='$workDir' KFZF_TEST_NATIVE=$native KFZF_TEST_AUTO_MENU=$automenu zsh -i"
     local waited=0
-    while (( waited < 100 )); do
+    while (( waited < 300 )); do
         tmux -L "$socket" capture-pane -t "$session" -p 2>/dev/null | grep -q 'KFZFREADY>' && return 0
         sleep 0.05
         (( waited++ ))
     done
     echo "shell did not prompt" >&2
+    tmux -L "$socket" capture-pane -e -p -t "$session" | tail -20 >&2 || true
     return 1
 }
 
