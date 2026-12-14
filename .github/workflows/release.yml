@@ -1,13 +1,14 @@
+---
 name: release
 
-on:
+"on":
   push:
     tags:
       - 'v*'
 
 permissions:
-  contents: write # GitHub Releases
-  packages: write # push images to GHCR
+  contents: write  # GitHub Releases
+  packages: write  # push images to GHCR
 
 jobs:
   goreleaser:
@@ -16,7 +17,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
         with:
-          fetch-depth: 0 # full history, needed for the changelog
+          fetch-depth: 0  # full history, needed for the changelog
 
       - name: Set up Go
         uses: actions/setup-go@v7

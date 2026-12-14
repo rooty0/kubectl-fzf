@@ -12,10 +12,10 @@ install:
 	go install $(LD_FLAGS) ./cmd/kubectl-fzf-completion
 
 DOCKER_BUILD_ARGS=--build-arg GIT_COMMIT="$(shell git rev-parse --short HEAD)" \
-				  --build-arg GIT_BRANCH="$(shell git rev-parse --abbrev-ref HEAD)" \
-				  --build-arg VERSION="$(shell git describe --tags)" \
-				  --build-arg BUILD_DATE="$(shell date -Iseconds -u)" \
-				  --build-arg GO_VERSION="$(shell go version)"
+	--build-arg GIT_BRANCH="$(shell git rev-parse --abbrev-ref HEAD)" \
+	--build-arg VERSION="$(shell git describe --tags)" \
+	--build-arg BUILD_DATE="$(shell date -Iseconds -u)" \
+	--build-arg GO_VERSION="$(shell go version)"
 
 DOCKER_TAGS=-t rooty0/kubectl-fzf:latest \
 	-t rooty0/kubectl-fzf:$(shell git describe --tags)

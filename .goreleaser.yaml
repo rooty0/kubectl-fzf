@@ -1,4 +1,5 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+---
 version: 2
 
 before:
@@ -6,44 +7,43 @@ before:
     - go mod tidy
 
 builds:
+  - id: "kubectl-fzf-server"
+    main: cmd/kubectl-fzf-server/main.go
+    binary: kubectl-fzf-server
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -X 'main.goVersion={{.Env.GO_VERSION}}' -X main.gitCommit={{.Commit}} -X main.gitBranch={{.Tag}} -X main.buildDate={{.Date}} -X main.version={{.Version}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
 
-- id: "kubectl-fzf-server"
-  main: cmd/kubectl-fzf-server/main.go
-  binary: kubectl-fzf-server
-  env:
-    - CGO_ENABLED=0
-  ldflags:
-    - -X 'main.goVersion={{.Env.GO_VERSION}}' -X main.gitCommit={{.Commit}} -X main.gitBranch={{.Tag}} -X main.buildDate={{.Date}} -X main.version={{.Version}}
-  goos:
-    - darwin
-    - linux
-  goarch:
-    - amd64
-    - arm64
-
-- id: "kubectl-fzf-completion"
-  main: cmd/kubectl-fzf-completion/main.go
-  binary: kubectl-fzf-completion
-  env:
-    - CGO_ENABLED=0
-  ldflags:
-    - -X 'main.goVersion={{.Env.GO_VERSION}}' -X main.gitCommit={{.Commit}} -X main.gitBranch={{.Tag}} -X main.buildDate={{.Date}} -X main.version={{.Version}}
-  goos:
-    - darwin
-    - linux
-  goarch:
-    - amd64
-    - arm64
+  - id: "kubectl-fzf-completion"
+    main: cmd/kubectl-fzf-completion/main.go
+    binary: kubectl-fzf-completion
+    env:
+      - CGO_ENABLED=0
+    ldflags:
+      - -X 'main.goVersion={{.Env.GO_VERSION}}' -X main.gitCommit={{.Commit}} -X main.gitBranch={{.Tag}} -X main.buildDate={{.Date}} -X main.version={{.Version}}
+    goos:
+      - darwin
+      - linux
+    goarch:
+      - amd64
+      - arm64
 
 archives:
-- id: kubectl-fzf
-  files:
-    - README.md
-    - LICENSE
-    - shell/kubectl_fzf.plugin.zsh
-    - shell/kubectl_fzf.bash
-    - shell/kubectl_fzf.fish
-  name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  - id: kubectl-fzf
+    files:
+      - README.md
+      - LICENSE
+      - shell/kubectl_fzf.plugin.zsh
+      - shell/kubectl_fzf.bash
+      - shell/kubectl_fzf.fish
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
 
 # Multi-arch images via buildx; built context has $TARGETPLATFORM/<binary>.
 # In --snapshot runs images get a per-platform suffix and are not pushed.
@@ -84,5 +84,5 @@ changelog:
   sort: asc
   filters:
     exclude:
-    - '^docs:'
-    - '^test:'
+      - '^docs:'
+      - '^test:'

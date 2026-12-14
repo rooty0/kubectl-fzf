@@ -262,7 +262,7 @@ kubectl get pod -l <TAB>
 # Open fzf autocompletion on all available field-selector. Usually much faster to list all pods running on an host compared to kubectl describe node.
 kubectl get pod --field-selector <TAB>
 
-# This will fallback to the normal kubectl completion (if sourced) 
+# This will fallback to the normal kubectl completion (if sourced)
 kubectl <TAB>
 ```
 
@@ -295,7 +295,7 @@ The server also reads an optional config file: `.kubectl_fzf.yaml` in your home 
 
 Build and test a completion with debug logs:
 ```
-go build ./cmd/kubectl-fzf-completion && KUBECTL_FZF_LOG_LEVEL=debug ./kubectl-fzf-completion k8s_completion 'get pods '  
+go build ./cmd/kubectl-fzf-completion && KUBECTL_FZF_LOG_LEVEL=debug ./kubectl-fzf-completion k8s_completion 'get pods '
 ```
 
 Force Tab completion to use the completion binary in the current directory:

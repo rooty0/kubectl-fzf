@@ -1,6 +1,7 @@
+---
 version: 2
 updates:
   - package-ecosystem: github-actions
-    directory: / # location of .github/workflows, not the repo root source
+    directory: /  # location of .github/workflows, not the repo root source
     schedule:
       interval: weekly

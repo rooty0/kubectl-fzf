@@ -1,0 +1,24 @@
+---
+minimum_pre_commit_version: "4.6.0"
+repos:
+  - repo: https://github.com/editorconfig-checker/editorconfig-checker.python
+    rev: "3.11.1"
+    hooks:
+      - id: editorconfig-checker
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-added-large-files
+  - repo: https://github.com/adrienverge/yamllint.git
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        # Helm templates contain Go control syntax that yamllint cannot parse.
+        exclude: ^k8s/templates/
+        args: ["--strict", "--config-data={extends: default, rules: {line-length: disable}}"]
+  - repo: https://github.com/golangci/golangci-lint
+    rev: v2.16.0
+    hooks:
+      - id: golangci-lint

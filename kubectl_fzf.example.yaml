@@ -1,3 +1,4 @@
+---
 # kubectl-fzf configuration, shared by both binaries.
 # Copy to ~/.kubectl_fzf.yaml and edit. Every server flag also works here
 # (`kubectl-fzf-server --log-level debug` is `log-level: debug`), and a CLI

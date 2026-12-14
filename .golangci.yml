@@ -1,5 +1,6 @@
 # golangci-lint configuration, v2 format (requires golangci-lint v2).
 # The version is pinned in .github/workflows/ci.yml; upgrade both together.
+---
 version: "2"
 
 run:
@@ -28,7 +29,7 @@ linters:
     - revive       # golint's maintained successor (style + exported docs)
     - unconvert    # type conversions that change nothing
     - unparam      # parameters/returns every caller ignores
-    - usestdlibvars # raw strings/ints where the stdlib has a named constant
+    - usestdlibvars  # raw strings/ints where the stdlib has a named constant
     - whitespace   # stray blank lines at block boundaries
     # nilerr and nilnil are intentionally NOT enabled: the fetcher/cache code
     # uses the "return nil, nil" idiom to mean "no cache available yet", not a
@@ -66,7 +67,7 @@ linters:
     # Predefined, community-curated exclusions for well-known false positives.
     presets:
       - comments               # missing doc comments (ST1000, revive exported-comment...)
-      - common-false-positives # gosec G103/G204/G304 noise
+      - common-false-positives  # gosec G103/G204/G304 noise
       - std-error-handling     # errcheck on fmt.Print*/Close/Setenv-style calls
     rules:
       # Test files deliberately use repeated literals (fixture names,
