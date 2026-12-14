@@ -70,7 +70,8 @@ start_shell()
     rm -f "$workDir/startup-binding" "$workDir/startup-completer" "$workDir/startup-helper"
     tmux -L "$socket" kill-session -t "$session" 2>/dev/null
     tmux -L "$socket" new-session -d -s "$session" -x 100 -y 30 -c "$workDir/files" \
-        "env ZDOTDIR='$workDir' KFZF_TEST_NATIVE=$native KFZF_TEST_AUTO_MENU=$automenu zsh -i"
+        "env ZDOTDIR='$workDir' KFZF_TEST_NATIVE=$native KFZF_TEST_AUTO_MENU=$automenu zsh -i" \; \
+        set-option -t "$session" remain-on-exit on
     local waited=0
     while (( waited < 300 )); do
         tmux -L "$socket" capture-pane -t "$session" -p 2>/dev/null | grep -q 'KFZFREADY>' && return 0
@@ -78,6 +79,7 @@ start_shell()
         (( waited++ ))
     done
     echo "shell did not prompt" >&2
+    tmux -L "$socket" display-message -p -t "$session" 'dead=#{pane_dead} status=#{pane_dead_status} command=#{pane_current_command}' >&2 || true
     tmux -L "$socket" capture-pane -e -p -t "$session" | tail -20 >&2 || true
     return 1
 }
