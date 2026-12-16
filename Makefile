@@ -65,15 +65,18 @@ $(GOLANGCI_LINT): golangci-lint
 # plain `readlink` instead of the GNU-only `readlink --`, which BSD readlink
 # (macOS) rejects, making every invocation reinstall the tool.
 define go-install-tool
-@[ -f "$(1)-$(3)" ] && [ "$$(readlink "$(1)" 2>/dev/null)" = "$(1)-$(3)" ] || { \
+@if [ -f "$(1)-$(3)" ]; then \
+target="$$(realpath "$(1)-$(3)")"; \
+[ "$$(readlink "$(1)" 2>/dev/null)" = "$$target" ] || ln -sf "$$target" "$(1)"; \
+else \
 set -e; \
 package=$(2)@$(3) ;\
 echo "Downloading $${package}" ;\
 rm -f "$(1)" ;\
 GOBIN="$(LOCALBIN)" go install $${package} ;\
 mv "$(LOCALBIN)/$$(basename "$(1)")" "$(1)-$(3)" ;\
-} ;\
-ln -sf "$$(realpath "$(1)-$(3)")" "$(1)"
+ln -sf "$$(realpath "$(1)-$(3)")" "$(1)"; \
+fi
 endef
 
 # Kept out of `test` so a machine without zsh can still run the Go suite.
