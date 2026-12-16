@@ -87,7 +87,7 @@ linters:
       # deliberate change — not a lint drive-by.
       - linters:
           - staticcheck
-        text: "SA1019: corev1.Endpoints is deprecated"
+        text: "SA1019: (k8s.io/api/core/v1|corev1).Endpoints is deprecated"
       # These two files are pure lookup tables (kubectl verb/flag names and
       # the resource-type string mapping). The literals there are data —
       # hoisting them into constants would alias kubectl's CLI vocabulary

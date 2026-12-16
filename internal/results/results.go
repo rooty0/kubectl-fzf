@@ -67,7 +67,7 @@ func ProcessResult(cmdUse string, cmdArgs []string, cursor int,
 
 func parseNamespaceFlag(cmdArgs []string) (*string, error) {
 	fs := pflag.NewFlagSet("f1", pflag.ContinueOnError)
-	fs.ParseErrorsAllowlist.UnknownFlags = true
+	fs.ParseErrorsAllowlist.UnknownFlagsHandling = pflag.IgnoreUnknownFlag
 	cmdNamespace := fs.StringP("namespace", "n", "", "")
 	logrus.Debugf("Parsing namespace from %v", cmdArgs)
 	err := fs.Parse(cmdArgs)
