@@ -32,8 +32,9 @@ type Store struct {
 	// which all run on their own goroutine.
 	mutex sync.RWMutex
 
-	dumpRequired bool
-	lastFullDump time.Time
+	dumpRequired   bool
+	lastFullDump   time.Time
+	dumpTickerDone chan struct{}
 }
 
 // NewStore creates a new store
@@ -52,12 +53,14 @@ func NewStore(
 	k.firstWrite = true
 	k.ctorConfig = ctorConfig
 	k.lastFullDump = time.Time{}
+	k.dumpTickerDone = make(chan struct{})
 	go k.fullDumpTicker(ctx)
 
 	return &k
 }
 
 func (k *Store) fullDumpTicker(ctx context.Context) {
+	defer close(k.dumpTickerDone)
 	timeBetweenFullDump := k.storeConfig.GetTimeBetweenFullDump()
 	logrus.Debugf("Starting ticker loop for %s: will do full dump every %s", k.resourceType, timeBetweenFullDump)
 	t := time.NewTicker(timeBetweenFullDump)
