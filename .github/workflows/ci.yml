@@ -45,7 +45,7 @@ jobs:
       # trusts. Bump it deliberately alongside .golangci.yml.
       - uses: golangci/golangci-lint-action@v9
         with:
-          version: v2.12.2
+          version: v2.16.0
 
   shell:
     name: Zsh native completion

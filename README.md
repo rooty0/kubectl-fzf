@@ -53,7 +53,7 @@ Table of Contents
 
 # Requirements
 
-- go (minimum version 1.24)
+- go (minimum version 1.27.5)
 - awk
 - [fzf](https://github.com/junegunn/fzf)
 
@@ -64,7 +64,7 @@ Table of Contents
 The easiest way is `go install`:
 
 ```shell
-brew install go # Ensure Go is installed first (>= 1.24). If you're not on macOS, download it here: https://go.dev/doc/install
+brew install go # Ensure Go is installed first (>= 1.27.5). If you're not on macOS, download it here: https://go.dev/doc/install
 go install github.com/rooty0/kubectl-fzf/v3/cmd/kubectl-fzf-completion@latest
 go install github.com/rooty0/kubectl-fzf/v3/cmd/kubectl-fzf-server@latest
 ```

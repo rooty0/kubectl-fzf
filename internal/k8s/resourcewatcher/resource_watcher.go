@@ -89,7 +89,6 @@ func NewResourceWatcher(cluster string, resourceWatcherCli ResourceWatcherCli, s
 
 // Start begins the watch/poll of a given k8s resource
 func (r *ResourceWatcher) Start(parentCtx context.Context, cfg WatchConfig) *store.Store {
-	//nolint:gosec // G118: cancel is stored in r.cancelFuncs below and invoked by Stop; deferred, not leaked
 	ctx, cancel := context.WithCancel(parentCtx)
 	r.cancelFuncs = append(r.cancelFuncs, cancel)
 	resourceStore := store.NewStore(ctx, r.storeConfig, r.ctorConfig, cfg.resourceType)
