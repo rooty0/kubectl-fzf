@@ -93,8 +93,11 @@ func TestConcurrentAccess(t *testing.T) {
 	require.NoError(t, storeConfig.CreateDestDir())
 
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	k8sStore := NewStore(ctx, storeConfig, resources.CtorConfig{}, resources.ResourceTypePod)
+	defer func() {
+		cancel()
+		<-k8sStore.dumpTickerDone
+	}()
 
 	newPod := func(i int) *corev1.Pod {
 		return &corev1.Pod{
@@ -158,7 +161,7 @@ func TestFullDumpTickerStopsOnContextCancel(t *testing.T) {
 	}, 2*time.Second, 20*time.Millisecond, "ticker should dump while the context is alive")
 
 	cancel()
-	time.Sleep(200 * time.Millisecond)
+	<-k8sStore.dumpTickerDone
 
 	k8sStore.AddResource(&pod)
 	infoBefore, err := os.Stat(podFilePath)

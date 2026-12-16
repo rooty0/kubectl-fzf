@@ -30,6 +30,19 @@ jobs:
       - name: Test
         run: go test -race ./...
 
+  store-race-stress:
+    name: Store race stress
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Run store race stress tests
+        run: go test -race -run '^(TestConcurrentAccess|TestFullDumpTickerStopsOnContextCancel)$' -count=100 ./internal/k8s/store
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
