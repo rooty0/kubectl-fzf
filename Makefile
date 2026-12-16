@@ -67,7 +67,7 @@ $(GOLANGCI_LINT): golangci-lint
 define go-install-tool
 @if [ -f "$(1)-$(3)" ]; then \
 target="$$(realpath "$(1)-$(3)")"; \
-[ "$$(readlink "$(1)" 2>/dev/null)" = "$$target" ] || ln -sf "$$target" "$(1)"; \
+[ "$$(readlink "$(1)" 2>/dev/null)" = "$$target" ] || ln -sfn "$$target" "$(1)"; \
 else \
 set -e; \
 package=$(2)@$(3) ;\
