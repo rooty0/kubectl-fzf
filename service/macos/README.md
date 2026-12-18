@@ -48,7 +48,7 @@ launchctl start com.github.rooty0.kubectl-fzf-server
 
 ### 4. Logs
 
-The daemon writes all logs to stderr, and the plist sends them to one file:
+Server diagnostics written through logrus go to stderr, and the plist captures them in one file. Gin HTTP request logs go to stdout and are not captured by this configuration:
 ```xml
 <key>StandardErrorPath</key>
 <string>/Users/YOURUSER/Library/Logs/kubectl-fzf-server.log</string>
@@ -57,9 +57,9 @@ After replacing `YOURUSER` in the plist, you can tail the log with:
 ```shell
 tail -f ~/Library/Logs/kubectl-fzf-server.log
 ```
-To find warnings and errors:
+To find warnings, errors, and fatal failures:
 ```shell
-grep -E 'level="(warning|error)' ~/Library/Logs/kubectl-fzf-server.log
+grep -E 'level=(warning|error|fatal)' ~/Library/Logs/kubectl-fzf-server.log
 ```
 ### 5. Unload (disable) the LaunchAgent
 
