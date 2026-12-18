@@ -2,7 +2,7 @@
 
 kubectl-fzf provides a fast and powerful fzf autocompletion for kubectl.
 
-[![asciicast](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja.png)](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja?t=01)
+[![asciicast](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja.svg)](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja)
 
 Hello! 👋 This repository is a maintained fork of the original project at
 [bonnefoa/kubectl-fzf](https://github.com/bonnefoa/kubectl-fzf/).
@@ -76,7 +76,7 @@ git clone --depth 1 https://github.com/rooty0/kubectl-fzf.git && cd kubectl-fzf
 make build # Run to generate the two binaries: kubectl-fzf-completion and kubectl-fzf-server
 ```
 
-Note: Use `kubectl-fzf-server` only if you want to run the server locally
+Running `kubectl-fzf-server` locally is the preferred setup when possible: it avoids the network round trip to an in-cluster server and gives shell completions the lowest latency.
 
 If you prefer prebuilt binaries, grab an archive for your OS/arch from the
 [Releases page](https://github.com/rooty0/kubectl-fzf/releases).
