@@ -53,6 +53,8 @@ ignore-node-roles:
 # Poll pacing for the two resources that are polled rather than watched.
 # node-polling-period: 300s
 # namespace-polling-period: 600s
+# Deadline for one poll request. Increase this for slow clusters or networks.
+# poll-request-timeout: 5s
 
 # Exit the daemon when a watch reports unauthorized.
 # exit-on-unauthorized: false
