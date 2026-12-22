@@ -2,6 +2,7 @@ package resourcewatcher
 
 import (
 	"context"
+	stderrors "errors"
 	"regexp"
 	"sync"
 	"time"
@@ -40,6 +41,7 @@ type ResourceWatcher struct {
 	namespacePollingPeriod time.Duration
 	nodePollingPeriod      time.Duration
 	pollRequestTimeout     time.Duration
+	pollRetryDelay         time.Duration
 	ctorConfig             resources.CtorConfig
 	exitOnUnauthorized     bool
 }
@@ -54,13 +56,13 @@ type WatchConfig struct {
 }
 
 const (
-	initialPollRetryDelay     = 5 * time.Second
-	defaultPollAttemptTimeout = 5 * time.Second
+	defaultInitialPollRetryDelay = 5 * time.Second
+	defaultPollAttemptTimeout    = 30 * time.Second
 )
 
-func nextPollDelay(pollingPeriod, retryDelay time.Duration, pollErr error) (wait, nextRetry time.Duration) {
+func nextPollDelay(pollingPeriod, initialRetryDelay, retryDelay time.Duration, pollErr error) (wait, nextRetry time.Duration) {
 	if pollErr == nil {
-		return pollingPeriod, initialPollRetryDelay
+		return pollingPeriod, initialRetryDelay
 	}
 	if retryDelay <= 0 || retryDelay > pollingPeriod {
 		retryDelay = pollingPeriod
@@ -189,7 +191,11 @@ func stripManagedFields(obj interface{}) (interface{}, error) {
 func (r *ResourceWatcher) doPoll(ctx context.Context, cacheListWatch *cache.ListWatch, store *store.Store) error {
 	obj, err := cacheListWatch.ListWithContext(ctx, metav1.ListOptions{})
 	if err != nil {
-		logrus.Warningf("Error on listing resource: %v", err)
+		if stderrors.Is(err, context.DeadlineExceeded) {
+			logrus.Warningf("Error on listing resource: %v (increase poll-request-timeout for large or slow clusters)", err)
+		} else {
+			logrus.Warningf("Error on listing resource: %v", err)
+		}
 		return err
 	}
 	lst, err := apimeta.ExtractList(obj)
@@ -288,6 +294,13 @@ func (r *ResourceWatcher) attemptTimeout() time.Duration {
 	return defaultPollAttemptTimeout
 }
 
+func (r *ResourceWatcher) initialRetryDelay() time.Duration {
+	if r.pollRetryDelay > 0 {
+		return r.pollRetryDelay
+	}
+	return defaultInitialPollRetryDelay
+}
+
 func (r *ResourceWatcher) pollResource(
 	ctx context.Context,
 	cfg WatchConfig,
@@ -295,7 +308,8 @@ func (r *ResourceWatcher) pollResource(
 ) {
 	logrus.Infof("Start poller for %s", cfg.resourceType)
 	cacheListWatch := r.getCacheListWatch(cfg, "")
-	retryDelay := initialPollRetryDelay
+	initialRetryDelay := r.initialRetryDelay()
+	retryDelay := initialRetryDelay
 	attemptTimeout := r.attemptTimeout()
 	for {
 		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
@@ -303,7 +317,7 @@ func (r *ResourceWatcher) pollResource(
 		cancel()
 
 		var wait time.Duration
-		wait, retryDelay = nextPollDelay(cfg.pollingPeriod, retryDelay, err)
+		wait, retryDelay = nextPollDelay(cfg.pollingPeriod, initialRetryDelay, retryDelay, err)
 		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():

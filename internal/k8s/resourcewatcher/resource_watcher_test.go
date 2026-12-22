@@ -159,7 +159,7 @@ func TestDoPollSuccessReplacesState(t *testing.T) {
 				StatusCode: http.StatusOK,
 				Header:     http.Header{"Content-Type": []string{"application/json"}},
 				Body: io.NopCloser(strings.NewReader(
-					`{"kind":"PodList","apiVersion":"v1","metadata":{},"items":[]}`)),
+					`{"kind":"PodList","apiVersion":"v1","metadata":{},"items":[{"kind":"Pod","apiVersion":"v1","metadata":{"name":"one","namespace":"default"}}]}`)),
 			}, nil
 		}),
 	}, "")
@@ -168,7 +168,7 @@ func TestDoPollSuccessReplacesState(t *testing.T) {
 	require.NoError(t, resourceStore.DumpFullState())
 
 	assert.NotEqual(t, before, podCacheBytes(t, cacheRoot))
-	assert.Empty(t, resourceStore.GetStats().ItemPerNamespace)
+	assert.Equal(t, map[string]int{"default": 1}, resourceStore.GetStats().ItemPerNamespace)
 }
 
 func TestNextPollDelay(t *testing.T) {
@@ -191,7 +191,7 @@ func TestNextPollDelay(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			wait, nextRetry := nextPollDelay(testCase.pollingPeriod, testCase.retryDelay, testCase.pollErr)
+			wait, nextRetry := nextPollDelay(testCase.pollingPeriod, 5*time.Second, testCase.retryDelay, testCase.pollErr)
 			assert.Equal(t, testCase.wantWait, wait)
 			assert.Equal(t, testCase.wantRetry, nextRetry)
 		})
@@ -218,7 +218,7 @@ func TestPollResourceDefaultAttemptDeadline(t *testing.T) {
 		pollingPeriod: time.Millisecond,
 	}, resourceStore)
 
-	assert.Greater(t, remaining, 4*time.Second)
+	assert.Greater(t, remaining, 25*time.Second)
 	assert.LessOrEqual(t, remaining, defaultPollAttemptTimeout)
 }
 
@@ -236,17 +236,81 @@ func TestPollResourceAttemptTimeoutAndCancellation(t *testing.T) {
 	})
 	watcher := &ResourceWatcher{pollRequestTimeout: 20 * time.Millisecond}
 	start := time.Now()
-	watcher.pollResource(ctx, WatchConfig{
-		resourceType:  resources.ResourceTypePod,
-		getter:        restClient,
-		pollingPeriod: time.Hour,
-	}, resourceStore)
+	done := make(chan struct{})
+	go func() {
+		watcher.pollResource(ctx, WatchConfig{
+			resourceType:  resources.ResourceTypePod,
+			getter:        restClient,
+			pollingPeriod: time.Hour,
+		}, resourceStore)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("poller did not stop after attempt timeout")
+	}
 
 	require.ErrorIs(t, attemptErr, context.DeadlineExceeded)
 	assert.Less(t, time.Since(start), time.Second)
 }
 
-func TestPollResourceCancellationDuringBackoff(t *testing.T) {
+func TestPollResourceRetriesAfterFailureThenRecovers(t *testing.T) {
+	_, resourceStore := storetest.GetTestPodStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	attempted := make(chan int, 2)
+	attempt := 0
+	restClient := podListRESTClient(func(*http.Request) (*http.Response, error) {
+		attempt++
+		attempted <- attempt
+		if attempt == 1 {
+			return nil, errors.New("offline")
+		}
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     http.Header{"Content-Type": []string{"application/json"}},
+			Body: io.NopCloser(strings.NewReader(
+				`{"kind":"PodList","apiVersion":"v1","metadata":{},"items":[{"kind":"Pod","apiVersion":"v1","metadata":{"name":"one","namespace":"default"}}]}`)),
+		}, nil
+	})
+	watcher := &ResourceWatcher{pollRetryDelay: 5 * time.Millisecond}
+	done := make(chan struct{})
+	go func() {
+		watcher.pollResource(ctx, WatchConfig{
+			resourceType:  resources.ResourceTypePod,
+			getter:        restClient,
+			pollingPeriod: time.Hour,
+		}, resourceStore)
+		close(done)
+	}()
+
+	select {
+	case got := <-attempted:
+		require.Equal(t, 1, got)
+	case <-time.After(time.Second):
+		t.Fatal("poller did not make the first attempt")
+	}
+	select {
+	case got := <-attempted:
+		require.Equal(t, 2, got)
+	case <-time.After(time.Second):
+		t.Fatal("poller did not retry the failed attempt")
+	}
+	require.Eventually(t, func() bool {
+		return resourceStore.GetStats().ItemPerNamespace["default"] == 1
+	}, time.Second, time.Millisecond, "successful retry should replace store state")
+
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("poller did not stop after cancellation")
+	}
+}
+
+func TestPollResourceCancellationAfterFailedAttempt(t *testing.T) {
 	_, resourceStore := storetest.GetTestPodStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
