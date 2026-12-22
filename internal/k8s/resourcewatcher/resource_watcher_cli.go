@@ -15,6 +15,7 @@ type ResourceWatcherCli struct {
 	ignoreNodeRoles        []string
 	nodePollingPeriod      time.Duration
 	namespacePollingPeriod time.Duration
+	pollRequestTimeout     time.Duration
 	exitOnUnauthorized     bool
 }
 
@@ -26,6 +27,7 @@ func SetResourceWatcherCli(fs *pflag.FlagSet) {
 	fs.StringSlice("ignore-node-roles", []string{}, "List of node role to ommit in the dump. It won't appaear in the completion. Useful to save space and remove cluster for 'common' node role. Separated by comma.")
 	fs.Duration("node-polling-period", 300*time.Second, "Polling period for nodes.")
 	fs.Duration("namespace-polling-period", 600*time.Second, "Polling period for namespaces.")
+	fs.Duration("poll-request-timeout", defaultPollAttemptTimeout, "Deadline for one resource poll request. Non-positive values use the default; durations need a unit such as 30s or 2m.")
 	fs.Bool("exit-on-unauthorized", false, "Exit on unauthorized error.")
 }
 
@@ -38,5 +40,6 @@ func GetResourceWatcherCli() ResourceWatcherCli {
 	r.ignoreNodeRoles = viper.GetStringSlice("ignore-node-roles")
 	r.nodePollingPeriod = viper.GetDuration("node-polling-period")
 	r.namespacePollingPeriod = viper.GetDuration("namespace-polling-period")
+	r.pollRequestTimeout = viper.GetDuration("poll-request-timeout")
 	return r
 }

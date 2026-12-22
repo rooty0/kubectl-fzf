@@ -2,6 +2,7 @@ package resourcewatcher
 
 import (
 	"context"
+	stderrors "errors"
 	"regexp"
 	"sync"
 	"time"
@@ -39,6 +40,8 @@ type ResourceWatcher struct {
 	watchNamespaces        []*regexp.Regexp
 	namespacePollingPeriod time.Duration
 	nodePollingPeriod      time.Duration
+	pollRequestTimeout     time.Duration
+	pollRetryDelay         time.Duration
 	ctorConfig             resources.CtorConfig
 	exitOnUnauthorized     bool
 }
@@ -50,6 +53,25 @@ type WatchConfig struct {
 	runtimeObject runtime.Object
 	hasNamespace  bool
 	pollingPeriod time.Duration
+}
+
+const (
+	defaultInitialPollRetryDelay = 5 * time.Second
+	defaultPollAttemptTimeout    = 30 * time.Second
+)
+
+func nextPollDelay(pollingPeriod, initialRetryDelay, retryDelay time.Duration, pollErr error) (wait, nextRetry time.Duration) {
+	if pollErr == nil {
+		return pollingPeriod, initialRetryDelay
+	}
+	if retryDelay <= 0 || retryDelay > pollingPeriod {
+		retryDelay = pollingPeriod
+	}
+	nextRetry = retryDelay * 2
+	if nextRetry > pollingPeriod {
+		nextRetry = pollingPeriod
+	}
+	return retryDelay, nextRetry
 }
 
 // NewResourceWatcher creates a new resource watcher on a given cluster
@@ -79,6 +101,7 @@ func NewResourceWatcher(cluster string, resourceWatcherCli ResourceWatcherCli, s
 		watchNamespaces:        watchedNamespaces,
 		nodePollingPeriod:      resourceWatcherCli.nodePollingPeriod,
 		namespacePollingPeriod: resourceWatcherCli.namespacePollingPeriod,
+		pollRequestTimeout:     resourceWatcherCli.pollRequestTimeout,
 		ctorConfig: resources.CtorConfig{
 			IgnoredNodeRoles: ignoredNodeRoles,
 		},
@@ -165,20 +188,29 @@ func stripManagedFields(obj interface{}) (interface{}, error) {
 	return obj, nil
 }
 
-func (r *ResourceWatcher) doPoll(ctx context.Context, cacheListWatch *cache.ListWatch, store *store.Store) {
+func (r *ResourceWatcher) doPoll(ctx context.Context, cacheListWatch *cache.ListWatch, store *store.Store) error {
 	obj, err := cacheListWatch.ListWithContext(ctx, metav1.ListOptions{})
 	if err != nil {
-		logrus.Warningf("Error on listing resource: %v", err)
+		if stderrors.Is(err, context.DeadlineExceeded) {
+			logrus.Warningf("Error on listing resource: %v (increase poll-request-timeout for large or slow clusters)", err)
+		} else {
+			logrus.Warningf("Error on listing resource: %v", err)
+		}
+		return err
 	}
 	lst, err := apimeta.ExtractList(obj)
 	if err != nil {
 		logrus.Warningf("Error extracting list: %v", err)
+		return err
 	}
 	// Polled resources bypass the informer, so the transform has to be applied here
 	for _, item := range lst {
 		_, _ = stripManagedFields(item)
 	}
+	// Replacing state is only safe after a complete response. A failed poll must
+	// leave the last known-good cache available during an outage.
 	store.AddResourceList(lst)
+	return nil
 }
 
 // FetchNamespaces gets the list of namespace from the cluster and fills
@@ -255,6 +287,20 @@ func (r *ResourceWatcher) getCacheListWatch(cfg WatchConfig, namespace string) *
 	return cacheListWatch
 }
 
+func (r *ResourceWatcher) attemptTimeout() time.Duration {
+	if r.pollRequestTimeout > 0 {
+		return r.pollRequestTimeout
+	}
+	return defaultPollAttemptTimeout
+}
+
+func (r *ResourceWatcher) initialRetryDelay() time.Duration {
+	if r.pollRetryDelay > 0 {
+		return r.pollRetryDelay
+	}
+	return defaultInitialPollRetryDelay
+}
+
 func (r *ResourceWatcher) pollResource(
 	ctx context.Context,
 	cfg WatchConfig,
@@ -262,15 +308,23 @@ func (r *ResourceWatcher) pollResource(
 ) {
 	logrus.Infof("Start poller for %s", cfg.resourceType)
 	cacheListWatch := r.getCacheListWatch(cfg, "")
-	r.doPoll(ctx, cacheListWatch, store)
-	ticker := time.NewTicker(cfg.pollingPeriod)
+	initialRetryDelay := r.initialRetryDelay()
+	retryDelay := initialRetryDelay
+	attemptTimeout := r.attemptTimeout()
 	for {
+		attemptCtx, cancel := context.WithTimeout(ctx, attemptTimeout)
+		err := r.doPoll(attemptCtx, cacheListWatch, store)
+		cancel()
+
+		var wait time.Duration
+		wait, retryDelay = nextPollDelay(cfg.pollingPeriod, initialRetryDelay, retryDelay, err)
+		timer := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			timer.Stop()
 			logrus.Infof("Exiting poll of %s", cfg.resourceType)
 			return
-		case <-ticker.C:
-			r.doPoll(ctx, cacheListWatch, store)
+		case <-timer.C:
 		}
 	}
 }
