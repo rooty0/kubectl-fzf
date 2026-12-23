@@ -2,7 +2,7 @@
 
 kubectl-fzf provides a fast and powerful fzf autocompletion for kubectl.
 
-[![asciicast](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja.svg)](https://asciinema.org/a/yHKY5vQ40ZaOwMQnhLfYJ5Pja)
+[![asciicast](docs/demo.gif)](https://asciinema.org/a/1276936)
 
 Hello! 👋 This repository is a maintained fork of the original project at
 [bonnefoa/kubectl-fzf](https://github.com/bonnefoa/kubectl-fzf/).
