@@ -56,7 +56,7 @@ jobs:
       # Version is pinned: upgrading golangci-lint upgrades its linters too,
       # and a CI that starts failing without any code change is a CI nobody
       # trusts. Bump it deliberately alongside .golangci.yml.
-      - uses: golangci/golangci-lint-action@v9
+      - uses: golangci/golangci-lint-action@v10
         with:
           version: v2.16.0
 
